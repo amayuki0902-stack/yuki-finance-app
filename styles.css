@@ -1,25 +1,25 @@
 :root {
-  --bg: #f3f6f5;
-  --surface: #ffffff;
-  --surface-muted: #f8faf9;
-  --text: #0f172a;
-  --text-muted: #52606d;
-  --border: #e2e8f0;
-  --theme: #0f766e;
-  --theme-dark: #115e59;
-  --theme-soft: #e6f4f1;
-  --paid-text: #15803d;
-  --paid-bg: #dcfce7;
-  --pending-text: #c2410c;
-  --pending-bg: #ffedd5;
-  --danger-text: #b91c1c;
-  --danger-bg: #fee2e2;
-  --urgent-bg: #fff7ed;
-  --urgent-border: #fdba74;
-  --shadow: 0 2px 10px rgba(15, 23, 42, 0.05);
-  --radius-lg: 20px;
-  --radius-md: 14px;
-  --radius-sm: 10px;
+  --bg: #F7F1E8;
+  --surface: #FFFCF8;
+  --surface-muted: #F3EDE4;
+  --text: #3A322B;
+  --text-muted: #7A6F64;
+  --border: #E8DFD4;
+  --theme: #7EBDD4;
+  --theme-dark: #5A9FBA;
+  --theme-soft: #EAF5F9;
+  --paid-text: #3D8B6E;
+  --paid-bg: #E5F5EE;
+  --pending-text: #C46A3A;
+  --pending-bg: #FCEFE6;
+  --danger-text: #C45C6A;
+  --danger-bg: #FCEAED;
+  --urgent-bg: #FFF5EB;
+  --urgent-border: #F0C9A8;
+  --shadow: 0 4px 16px rgba(90, 159, 186, 0.10);
+  --radius-lg: 22px;
+  --radius-md: 16px;
+  --radius-sm: 12px;
   --tab-height: 64px;
 }
 
@@ -55,11 +55,11 @@ body {
   position: sticky;
   top: 0;
   z-index: 20;
-  background: rgba(243, 246, 245, 0.92);
+  background: linear-gradient(180deg, rgba(234, 245, 249, 0.94) 0%, rgba(247, 241, 232, 0.92) 100%);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
   padding: calc(12px + env(safe-area-inset-top)) 16px 10px;
-  border-bottom: 1px solid rgba(226, 232, 240, 0.7);
+  border-bottom: 1px solid rgba(232, 223, 212, 0.85);
 }
 
 .header-top {
@@ -156,7 +156,7 @@ body {
   border-radius: var(--radius-lg);
   padding: 16px;
   box-shadow: var(--shadow);
-  border: 1px solid rgba(226, 232, 240, 0.7);
+  border: 1px solid rgba(232, 223, 212, 0.85);
 }
 
 .card-header {
@@ -185,7 +185,7 @@ body {
 
 /* Hero Net Card */
 .hero-card {
-  background: linear-gradient(145deg, #0f766e 0%, #115e59 100%);
+  background: linear-gradient(145deg, #7EBDD4 0%, #5A9FBA 100%);
   color: #ffffff;
   border: none;
 }
@@ -212,7 +212,7 @@ body {
 }
 
 .hero-net.is-negative {
-  color: #fecaca;
+  color: #F8D7DC;
 }
 
 .hero-sub {
@@ -257,7 +257,7 @@ body {
 /* After Loan Card */
 .after-loan-card {
   background: var(--theme-soft);
-  border-color: rgba(15, 118, 110, 0.22);
+  border-color: rgba(126, 189, 212, 0.35);
 }
 
 .after-loan-row {
@@ -298,7 +298,7 @@ body {
 .urgent-text {
   margin: 0;
   font-size: 13px;
-  color: #7c2d12;
+  color: #8A4F34;
   line-height: 1.55;
 }
 
@@ -324,8 +324,8 @@ body {
 }
 
 .badge-neutral {
-  background: #e2e8f0;
-  color: #475569;
+  background: #EDE6DC;
+  color: #6B6057;
 }
 
 /* Lists & Rows */
@@ -440,7 +440,7 @@ body {
   margin-top: 8px;
   height: 8px;
   border-radius: 999px;
-  background: #e2e8f0;
+  background: #EDE6DC;
   overflow: hidden;
 }
 
@@ -490,8 +490,8 @@ body {
 }
 
 .cal-cell.has-spend {
-  background: #f0fdfa;
-  border-color: rgba(15, 118, 110, 0.2);
+  background: #EAF5F9;
+  border-color: rgba(126, 189, 212, 0.35);
 }
 
 .cal-cell.is-selected {
@@ -619,7 +619,7 @@ body {
   max-width: 520px;
   height: calc(var(--tab-height) + env(safe-area-inset-bottom));
   padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
-  background: rgba(255, 255, 255, 0.94);
+  background: rgba(255, 252, 248, 0.94);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
   border-top: 1px solid var(--border);
