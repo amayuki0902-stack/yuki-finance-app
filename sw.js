@@ -1,15 +1,23 @@
-const CACHE = 'yuki-finance-v6-data';
+const CACHE = 'yuki-finance-v7-envelope';
 const ASSETS = [
   './',
   './index.html',
   './styles.css',
   './app.js',
   './manifest.webmanifest',
-  './finance-data.enc.json',
   './icons/icon-180.png',
   './icons/icon-192.png',
   './icons/icon-512.png'
 ];
+
+function isFinanceDataRequest(url) {
+  try {
+    const u = new URL(url);
+    return u.pathname.endsWith('/finance-data.enc.json') || u.pathname.endsWith('finance-data.enc.json');
+  } catch (e) {
+    return String(url).includes('finance-data.enc.json');
+  }
+}
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -28,6 +36,19 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
+
+  // Encrypted finance data: always network-first / bypass SW cache so updates show without cache bump
+  if (isFinanceDataRequest(req.url)) {
+    event.respondWith(
+      fetch(req, { cache: 'no-store' }).catch(async () => {
+        const cached = await caches.match(req);
+        if (cached) return cached;
+        throw new Error('offline and uncached');
+      })
+    );
+    return;
+  }
+
   event.respondWith(
     caches.match(req).then((cached) => {
       const fetched = fetch(req)

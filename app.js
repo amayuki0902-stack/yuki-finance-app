@@ -13,7 +13,10 @@
     billFilter: 'all',
     unlocked: false,
     encPackage: null,
-    unlockError: ''
+    unlockError: '',
+    // In-memory only after unlock; never written to localStorage / disk
+    unlockPassword: null,
+    refreshInFlight: false
   };
 
   const els = {
@@ -93,12 +96,7 @@
     );
   }
 
-  async function decryptFinancePackage(password, pkg) {
-    if (!pkg || pkg.status === 'pending_encryption' || !pkg.ciphertext || !pkg.salt || !pkg.iv) {
-      const err = new Error('PENDING');
-      err.code = 'PENDING';
-      throw err;
-    }
+  async function decryptFinancePackageV1(password, pkg) {
     const iterations = Number(pkg.iterations) || 600000;
     const salt = b64ToBytes(pkg.salt);
     const iv = b64ToBytes(pkg.iv);
@@ -114,6 +112,123 @@
     }
     const text = new TextDecoder('utf-8').decode(plainBuf);
     return JSON.parse(text);
+  }
+
+  async function decryptFinancePackageV2(password, pkg) {
+    if (!pkg.salt || !pkg.wrappedDek || !pkg.data) {
+      const err = new Error('PENDING');
+      err.code = 'PENDING';
+      throw err;
+    }
+    const wrapIv = pkg.wrappedDek.iv;
+    const wrapCipher = pkg.wrappedDek.ciphertext;
+    const dataIv = pkg.data.iv;
+    const dataCipher = pkg.data.ciphertext;
+    if (!wrapIv || !wrapCipher || !dataIv || !dataCipher) {
+      const err = new Error('PENDING');
+      err.code = 'PENDING';
+      throw err;
+    }
+    const iterations = Number(pkg.iterations) || 600000;
+    const salt = b64ToBytes(pkg.salt);
+    const kek = await deriveAesKey(password, salt, iterations);
+    let dekBuf;
+    try {
+      dekBuf = await crypto.subtle.decrypt(
+        { name: 'AES-GCM', iv: b64ToBytes(wrapIv) },
+        kek,
+        b64ToBytes(wrapCipher)
+      );
+    } catch (e) {
+      const err = new Error('BAD_PASSWORD');
+      err.code = 'BAD_PASSWORD';
+      throw err;
+    }
+    const dekKey = await crypto.subtle.importKey(
+      'raw',
+      dekBuf,
+      { name: 'AES-GCM', length: 256 },
+      false,
+      ['decrypt']
+    );
+    let plainBuf;
+    try {
+      plainBuf = await crypto.subtle.decrypt(
+        { name: 'AES-GCM', iv: b64ToBytes(dataIv) },
+        dekKey,
+        b64ToBytes(dataCipher)
+      );
+    } catch (e) {
+      const err = new Error('BAD_PASSWORD');
+      err.code = 'BAD_PASSWORD';
+      throw err;
+    }
+    const text = new TextDecoder('utf-8').decode(plainBuf);
+    return JSON.parse(text);
+  }
+
+  async function decryptFinancePackage(password, pkg) {
+    if (!pkg || pkg.status === 'pending_encryption') {
+      const err = new Error('PENDING');
+      err.code = 'PENDING';
+      throw err;
+    }
+    const version = Number(pkg.version) || 1;
+    if (version >= 2) {
+      return decryptFinancePackageV2(password, pkg);
+    }
+    if (!pkg.ciphertext || !pkg.salt || !pkg.iv) {
+      const err = new Error('PENDING');
+      err.code = 'PENDING';
+      throw err;
+    }
+    return decryptFinancePackageV1(password, pkg);
+  }
+
+  function packageFingerprint(pkg) {
+    if (!pkg) return '';
+    if (Number(pkg.version) >= 2 && pkg.data) {
+      return `v2:${pkg.salt || ''}:${pkg.data.iv || ''}:${String(pkg.data.ciphertext || '').slice(0, 64)}`;
+    }
+    return `v1:${pkg.salt || ''}:${pkg.iv || ''}:${String(pkg.ciphertext || '').slice(0, 64)}`;
+  }
+
+  async function refreshEncryptedData({ quiet = true } = {}) {
+    if (!state.unlocked || !state.unlockPassword || state.refreshInFlight) return false;
+    state.refreshInFlight = true;
+    try {
+      const url = `${ENC_DATA_URL}?t=${Date.now()}`;
+      const response = await fetch(url, { cache: 'no-store' });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const pkg = await response.json();
+      if (packageFingerprint(pkg) === packageFingerprint(state.encPackage) && state.data) {
+        return false;
+      }
+      const data = await decryptFinancePackage(state.unlockPassword, pkg);
+      state.encPackage = pkg;
+      state.data = data;
+      const monthKeys = getMonthKeys();
+      if (!monthKeys.includes(state.selectedMonthKey)) {
+        const latestKey = monthKeys[monthKeys.length - 1];
+        state.selectedMonthKey = latestKey;
+        state.selectedDay = state.data.months[latestKey]?.defaultDay || `${latestKey}-01`;
+      } else if (state.selectedMonthKey) {
+        const month = state.data.months[state.selectedMonthKey];
+        if (month && state.selectedDay && !String(state.selectedDay).startsWith(state.selectedMonthKey)) {
+          state.selectedDay = month.defaultDay || `${state.selectedMonthKey}-01`;
+        }
+      }
+      render();
+      return true;
+    } catch (err) {
+      if (!quiet) {
+        // Keep current unlocked view; wrong/corrupt refresh should not lock out mid-session
+        console.warn('finance data refresh skipped');
+      }
+      return false;
+    } finally {
+      state.refreshInFlight = false;
+    }
   }
 
   function renderUnlockScreen() {
@@ -154,8 +269,9 @@
     }
     try {
       const data = await decryptFinancePackage(password, state.encPackage);
-      // Drop password reference ASAP
       if (input) input.value = '';
+      // Keep password only in memory for silent refresh after deploy updates
+      state.unlockPassword = password;
       state.data = data;
       state.unlocked = true;
       state.unlockError = '';
@@ -166,8 +282,11 @@
       state.selectedMonthKey = latestKey;
       state.selectedDay = state.data.months[latestKey]?.defaultDay || `${latestKey}-01`;
       render();
+      // Pick up any newer enc file without asking for the password again
+      refreshEncryptedData({ quiet: true });
     } catch (err) {
       if (input) input.value = '';
+      state.unlockPassword = null;
       if (err && err.code === 'PENDING') {
         state.unlockError = '尚未有可用密文，請先完成加密。';
       } else if (err && err.code === 'BAD_PASSWORD') {
@@ -783,8 +902,17 @@
     registerServiceWorker();
     document.body.classList.add('is-locked');
 
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        refreshEncryptedData({ quiet: true });
+      }
+    });
+    window.addEventListener('focus', () => {
+      refreshEncryptedData({ quiet: true });
+    });
+
     try {
-      const response = await fetch(ENC_DATA_URL, { cache: 'no-cache' });
+      const response = await fetch(`${ENC_DATA_URL}?t=${Date.now()}`, { cache: 'no-store' });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       state.encPackage = await response.json();
       renderUnlockScreen();

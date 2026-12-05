@@ -13,3 +13,9 @@ private-artifacts/
 .DS_Store
 node_modules/
 .cache/
+
+# Never publish envelope keystore / DEK
+envelope-keystore.json
+**/envelope-keystore.json
+private-artifacts/
+
