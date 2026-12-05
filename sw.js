@@ -1,4 +1,4 @@
-const CACHE = 'yuki-finance-v5-icon';
+const CACHE = 'yuki-finance-v6-data';
 const ASSETS = [
   './',
   './index.html',
