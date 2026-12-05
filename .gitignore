@@ -1,0 +1,15 @@
+# Never publish plaintext finance data
+finance-data.json
+**/finance-data.json
+data/
+private-artifacts/
+*.zip
+*.password
+*.pwd
+.env
+.env.*
+.netlify-ticket
+.netlify-authorize-url
+.DS_Store
+node_modules/
+.cache/

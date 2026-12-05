@@ -1,0 +1,803 @@
+(() => {
+  'use strict';
+
+  const ENC_DATA_URL = './finance-data.enc.json';
+
+  const state = {
+    data: null,
+    activeTab: 'overview',
+    selectedMonthKey: null,
+    selectedDay: null,
+    expandedCategories: new Set(),
+    expandedBills: new Set(),
+    billFilter: 'all',
+    unlocked: false,
+    encPackage: null,
+    unlockError: ''
+  };
+
+  const els = {
+    title: document.getElementById('app-title'),
+    subtitle: document.getElementById('app-subtitle'),
+    networkBadge: document.getElementById('network-badge'),
+    monthSwitcher: document.getElementById('month-switcher'),
+    main: document.getElementById('app-main'),
+    tabButtons: Array.from(document.querySelectorAll('.tab-btn'))
+  };
+
+  function escapeHtml(value) {
+    return String(value ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function formatHKD(amount) {
+    if (typeof amount !== 'number' || !Number.isFinite(amount)) {
+      return '—';
+    }
+    const absVal = Math.abs(amount);
+    const formatted = new Intl.NumberFormat('zh-HK', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2
+    }).format(absVal);
+    return amount < 0 ? `-$${formatted}` : `$${formatted}`;
+  }
+
+  function formatCompactHKD(amount) {
+    if (typeof amount !== 'number' || !Number.isFinite(amount) || amount === 0) {
+      return '';
+    }
+    if (amount >= 1000) {
+      return `$${(amount / 1000).toFixed(1).replace(/\.0$/, '')}k`;
+    }
+    return Number.isInteger(amount) ? `$${amount}` : `$${amount.toFixed(0)}`;
+  }
+
+  function formatDateZh(dateStr) {
+    const parts = String(dateStr || '').split('-');
+    if (parts.length !== 3) return dateStr || '';
+    return `${Number(parts[0])}年${Number(parts[1])}月${Number(parts[2])}日`;
+  }
+
+
+  function b64ToBytes(b64) {
+    const bin = atob(b64);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i += 1) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  async function deriveAesKey(password, saltBytes, iterations) {
+    const enc = new TextEncoder();
+    const material = await crypto.subtle.importKey(
+      'raw',
+      enc.encode(password),
+      'PBKDF2',
+      false,
+      ['deriveKey']
+    );
+    return crypto.subtle.deriveKey(
+      {
+        name: 'PBKDF2',
+        salt: saltBytes,
+        iterations,
+        hash: 'SHA-256'
+      },
+      material,
+      { name: 'AES-GCM', length: 256 },
+      false,
+      ['decrypt']
+    );
+  }
+
+  async function decryptFinancePackage(password, pkg) {
+    if (!pkg || pkg.status === 'pending_encryption' || !pkg.ciphertext || !pkg.salt || !pkg.iv) {
+      const err = new Error('PENDING');
+      err.code = 'PENDING';
+      throw err;
+    }
+    const iterations = Number(pkg.iterations) || 600000;
+    const salt = b64ToBytes(pkg.salt);
+    const iv = b64ToBytes(pkg.iv);
+    const cipher = b64ToBytes(pkg.ciphertext);
+    const key = await deriveAesKey(password, salt, iterations);
+    let plainBuf;
+    try {
+      plainBuf = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, cipher);
+    } catch (e) {
+      const err = new Error('BAD_PASSWORD');
+      err.code = 'BAD_PASSWORD';
+      throw err;
+    }
+    const text = new TextDecoder('utf-8').decode(plainBuf);
+    return JSON.parse(text);
+  }
+
+  function renderUnlockScreen() {
+    document.body.classList.add('is-locked');
+    document.body.classList.remove('is-unlocked');
+    els.subtitle.textContent = '請輸入開鎖密碼';
+    els.monthSwitcher.innerHTML = '';
+    const pending = state.encPackage && state.encPackage.status === 'pending_encryption';
+    const err = state.unlockError
+      ? `<p class="unlock-error" role="alert">${escapeHtml(state.unlockError)}</p>`
+      : '';
+    const pendingNote = pending
+      ? `<p class="unlock-note">資料尚未加密完成（仍係佔位密文）。請先用本機加密工具產生真正密文後再試。</p>`
+      : `<p class="unlock-note">資料已加密。開鎖後先顯示總覽、分類、日曆同帳單。密碼唔會儲存在此裝置。</p>`;
+    els.main.innerHTML = `
+      <section class="card unlock-card">
+        <h2 class="unlock-title">開鎖</h2>
+        ${pendingNote}
+        <form id="unlock-form" class="unlock-form" autocomplete="off">
+          <label for="app-unlock-password">開鎖密碼</label>
+          <input id="app-unlock-password" name="password" type="password" required autocomplete="current-password" ${pending ? 'disabled' : ''}>
+          ${err}
+          <button type="submit" class="unlock-submit" ${pending ? 'disabled' : ''}>開鎖</button>
+        </form>
+      </section>
+    `;
+  }
+
+  async function handleUnlockSubmit(event) {
+    event.preventDefault();
+    const input = document.getElementById('app-unlock-password');
+    const password = input ? String(input.value || '') : '';
+    state.unlockError = '';
+    if (!password) {
+      state.unlockError = '請輸入開鎖密碼。';
+      renderUnlockScreen();
+      return;
+    }
+    try {
+      const data = await decryptFinancePackage(password, state.encPackage);
+      // Drop password reference ASAP
+      if (input) input.value = '';
+      state.data = data;
+      state.unlocked = true;
+      state.unlockError = '';
+      document.body.classList.remove('is-locked');
+      document.body.classList.add('is-unlocked');
+      const monthKeys = getMonthKeys();
+      const latestKey = monthKeys[monthKeys.length - 1];
+      state.selectedMonthKey = latestKey;
+      state.selectedDay = state.data.months[latestKey]?.defaultDay || `${latestKey}-01`;
+      render();
+    } catch (err) {
+      if (input) input.value = '';
+      if (err && err.code === 'PENDING') {
+        state.unlockError = '尚未有可用密文，請先完成加密。';
+      } else if (err && err.code === 'BAD_PASSWORD') {
+        state.unlockError = '開鎖密碼不正確，或密文已損壞。';
+      } else {
+        state.unlockError = '解密失敗，請再試一次。';
+      }
+      renderUnlockScreen();
+      const again = document.getElementById('app-unlock-password');
+      if (again) again.focus();
+    }
+  }
+
+  function isCountableExpense(entry) {
+    return (
+      Boolean(entry) &&
+      entry.countsAsExpense === true &&
+      typeof entry.amount === 'number' &&
+      Number.isFinite(entry.amount)
+    );
+  }
+
+  function sortBillsPendingFirst(bills) {
+    return [...bills].sort((a, b) => {
+      const aPending = a.status === '待交' ? 0 : 1;
+      const bPending = b.status === '待交' ? 0 : 1;
+      if (aPending !== bPending) return aPending - bPending;
+      return String(a.due || '').localeCompare(String(b.due || ''));
+    });
+  }
+
+  function getStatusBadgeClass(status) {
+    if (status === '已交') return 'badge-paid';
+    if (status === '待交') return 'badge-pending';
+    return 'badge-neutral';
+  }
+
+  function getMonthKeys() {
+    if (!state.data || !state.data.months) return [];
+    return Object.keys(state.data.months).sort();
+  }
+
+  function getCurrentMonth() {
+    if (!state.data || !state.data.months) return null;
+    return state.data.months[state.selectedMonthKey] || null;
+  }
+
+  function selectMonth(monthKey) {
+    if (!state.data || !state.data.months[monthKey]) return;
+    state.selectedMonthKey = monthKey;
+    state.selectedDay = state.data.months[monthKey].defaultDay || `${monthKey}-01`;
+    state.expandedCategories.clear();
+    render();
+  }
+
+  function renderHeader() {
+    if (!state.data) return;
+    const meta = state.data.meta || {};
+    const month = getCurrentMonth();
+
+    els.title.textContent = 'Yuki 理財';
+    els.subtitle.textContent = month
+      ? `${month.label} · 港元 (${meta.currency || 'HKD'})`
+      : meta.title || '個人記帳';
+
+    const showMonthSwitcher = state.activeTab !== 'bills';
+    els.monthSwitcher.classList.toggle('is-hidden', !showMonthSwitcher);
+
+    const monthKeys = getMonthKeys();
+    els.monthSwitcher.innerHTML = monthKeys
+      .map((key) => {
+        const m = state.data.months[key];
+        const shortLabel = `${Number(key.split('-')[1])}月`;
+        const activeClass = key === state.selectedMonthKey ? 'is-active' : '';
+        return `<button type="button" class="month-pill ${activeClass}" data-month="${escapeHtml(key)}" role="tab" aria-selected="${key === state.selectedMonthKey}">${escapeHtml(shortLabel)}（${escapeHtml(m.label)}）</button>`;
+      })
+      .join('');
+  }
+
+  function renderTabs() {
+    els.tabButtons.forEach((btn) => {
+      const isActive = btn.dataset.tab === state.activeTab;
+      btn.classList.toggle('is-active', isActive);
+      btn.setAttribute('aria-selected', String(isActive));
+    });
+  }
+
+  function renderBillRow(bill, keyPrefix) {
+    const rowId = `${keyPrefix}:${bill.id}`;
+    const isExpanded = state.expandedBills.has(rowId);
+    const hasNote = Boolean(bill.note);
+    const paidDetail =
+      typeof bill.paidAmount === 'number'
+        ? `實付 ${formatHKD(bill.paidAmount)}${bill.paidDate ? `（${formatDateZh(bill.paidDate)}）` : ''}`
+        : '';
+
+    return `
+      <div class="item-row ${hasNote ? 'is-clickable' : ''}" data-bill-toggle="${escapeHtml(rowId)}">
+        <div class="item-top">
+          <div class="item-main">
+            <p class="item-title">${escapeHtml(bill.item)}</p>
+            <p class="item-sub">到期／狀態：${escapeHtml(bill.dueLabel || bill.due)}</p>
+            ${paidDetail ? `<p class="item-sub">${escapeHtml(paidDetail)}</p>` : ''}
+            ${hasNote ? `<p class="note-toggle-hint">${isExpanded ? '收起備註 ▲' : '點開睇備註 ▼'}</p>` : ''}
+          </div>
+          <div class="item-right">
+            <span class="item-amount num">${escapeHtml(formatHKD(bill.amount))}</span>
+            <span class="badge ${getStatusBadgeClass(bill.status)}">${escapeHtml(bill.status)}</span>
+          </div>
+        </div>
+        ${hasNote && isExpanded ? `<div class="note-box">${escapeHtml(bill.note)}</div>` : ''}
+      </div>
+    `;
+  }
+
+  function renderOverview() {
+    const month = getCurrentMonth();
+    const overviewNote = state.data.overviewNote || {};
+    const bills = Array.isArray(state.data.bills) ? state.data.bills : [];
+    const sortedBills = sortBillsPendingFirst(bills);
+    const metrics = month.metrics || {};
+    const details = metrics.details || {};
+    const netClass = metrics.net < 0 ? 'is-negative' : '';
+
+    const incomeList = Array.isArray(month.income) ? month.income : [];
+
+    return `
+      <section class="card hero-card">
+        <div class="hero-label-row">
+          <span class="hero-label">${escapeHtml(month.label)} 淨額</span>
+          <span class="hero-label">${escapeHtml(state.data.meta?.currency || 'HKD')}</span>
+        </div>
+        <div class="hero-net num ${netClass}">${escapeHtml(formatHKD(metrics.net))}</div>
+        <p class="hero-sub">${escapeHtml(month.statusLine || details.net || '')}</p>
+        <div class="hero-grid">
+          <div class="hero-stat">
+            <span class="hero-stat-label">總入帳</span>
+            <span class="hero-stat-value num">${escapeHtml(formatHKD(metrics.totalIncome))}</span>
+            ${details.totalIncome ? `<span class="hero-stat-note">${escapeHtml(details.totalIncome)}</span>` : ''}
+          </div>
+          <div class="hero-stat">
+            <span class="hero-stat-label">已知消費</span>
+            <span class="hero-stat-value num">${escapeHtml(formatHKD(metrics.knownSpend))}</span>
+            ${details.knownSpend ? `<span class="hero-stat-note">${escapeHtml(details.knownSpend)}</span>` : ''}
+          </div>
+        </div>
+      </section>
+
+      ${
+        typeof overviewNote.afterLoanNet === 'number'
+          ? `
+        <section class="card after-loan-card">
+          <div class="card-header">
+            <h2 class="card-title">減完貸款後淨額</h2>
+            ${overviewNote.asOf ? `<span class="card-meta">截至 ${escapeHtml(formatDateZh(overviewNote.asOf))}</span>` : ''}
+          </div>
+          <div class="after-loan-row">
+            <span class="card-meta">${escapeHtml(overviewNote.afterLoanNetLabel || '')}</span>
+            <span class="after-loan-amount num">${escapeHtml(formatHKD(overviewNote.afterLoanNet))}</span>
+          </div>
+          ${overviewNote.afterLoanNetCalc ? `<p class="after-loan-calc">${escapeHtml(overviewNote.afterLoanNetCalc)}</p>` : ''}
+        </section>
+      `
+          : ''
+      }
+
+      ${
+        overviewNote.urgent
+          ? `
+        <section class="card urgent-card">
+          <h2 class="urgent-title">緊急提示</h2>
+          <p class="urgent-text">${escapeHtml(overviewNote.urgent)}</p>
+        </section>
+      `
+          : ''
+      }
+
+      <section class="card">
+        <div class="card-header">
+          <h2 class="card-title">下期要交（待交優先）</h2>
+          <button type="button" class="link-btn" data-go-tab="bills">全部帳單 →</button>
+        </div>
+        <div class="list-stack">
+          ${sortedBills.map((bill) => renderBillRow(bill, 'overview')).join('')}
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-header">
+          <h2 class="card-title">${escapeHtml(month.label)} 入帳明細</h2>
+          <span class="card-meta num">${escapeHtml(formatHKD(metrics.totalIncome))}</span>
+        </div>
+        <div class="list-stack">
+          ${
+            incomeList.length
+              ? incomeList
+                  .map(
+                    (inc) => `
+                  <div class="item-row">
+                    <div class="item-top">
+                      <div class="item-main">
+                        <p class="item-title">${escapeHtml(inc.item)}</p>
+                        <p class="item-sub">${escapeHtml(formatDateZh(inc.date))}</p>
+                        ${inc.note ? `<p class="item-sub">${escapeHtml(inc.note)}</p>` : ''}
+                      </div>
+                      <div class="item-right">
+                        <span class="item-amount num">${escapeHtml(formatHKD(inc.amount))}</span>
+                      </div>
+                    </div>
+                  </div>
+                `
+                  )
+                  .join('')
+              : '<p class="empty-state">本月未有入帳紀錄</p>'
+          }
+        </div>
+      </section>
+    `;
+  }
+
+  function renderCategories() {
+    const month = getCurrentMonth();
+    const categories = Array.isArray(month.categories) ? [...month.categories] : [];
+    categories.sort((a, b) => (b.amount || 0) - (a.amount || 0));
+
+    const knownSpend = month.metrics?.knownSpend || 0;
+    const maxAmount = categories.reduce((max, c) => Math.max(max, c.amount || 0), 0);
+
+    return `
+      <section class="card">
+        <div class="card-header">
+          <h2 class="card-title">${escapeHtml(month.label)} 消費分類</h2>
+          <span class="card-meta num">合計 ${escapeHtml(formatHKD(knownSpend))}</span>
+        </div>
+        <div class="list-stack">
+          ${
+            categories.length
+              ? categories
+                  .map((cat) => {
+                    const amount = typeof cat.amount === 'number' ? cat.amount : 0;
+                    const barPct = maxAmount > 0 ? Math.max(4, Math.round((amount / maxAmount) * 100)) : 0;
+                    const sharePct = knownSpend > 0 ? ((amount / knownSpend) * 100).toFixed(1) : '0.0';
+                    const catKey = `${state.selectedMonthKey}:${cat.label}`;
+                    const isExpanded = state.expandedCategories.has(catKey);
+                    const hasNote = Boolean(cat.note);
+
+                    return `
+                      <div class="cat-row" data-cat-toggle="${escapeHtml(catKey)}">
+                        <div class="cat-header">
+                          <span class="cat-name">${escapeHtml(cat.label)}</span>
+                          <span class="cat-values num">
+                            <span class="cat-pct">${escapeHtml(sharePct)}%</span>
+                            <span>${escapeHtml(formatHKD(amount))}</span>
+                          </span>
+                        </div>
+                        <div class="bar-track" aria-hidden="true">
+                          <div class="bar-fill" style="width: ${barPct}%"></div>
+                        </div>
+                        ${
+                          hasNote
+                            ? `<p class="note-toggle-hint">${isExpanded ? '收起明細 ▲' : '點開睇備註 ▼'}</p>`
+                            : ''
+                        }
+                        ${hasNote && isExpanded ? `<div class="note-box">${escapeHtml(cat.note)}</div>` : ''}
+                      </div>
+                    `;
+                  })
+                  .join('')
+              : '<p class="empty-state">本月暫無分類紀錄</p>'
+          }
+        </div>
+      </section>
+
+      ${
+        month.categoryNote
+          ? `
+        <section class="card">
+          <p class="footnote">${escapeHtml(month.categoryNote)}</p>
+        </section>
+      `
+          : ''
+      }
+    `;
+  }
+
+  function renderCalendar() {
+    const month = getCurrentMonth();
+    const [yearStr, monthStr] = state.selectedMonthKey.split('-');
+    const year = Number(yearStr);
+    const monthNum = Number(monthStr); // 1-12
+    const firstWeekday = new Date(year, monthNum - 1, 1).getDay(); // 0=Sun
+    const daysInMonth = new Date(year, monthNum, 0).getDate();
+
+    const dayEntriesMap = new Map();
+    const daySpendMap = new Map();
+    const dayArrangementsMap = new Map();
+
+    (month.days || []).forEach((entry) => {
+      if (!dayEntriesMap.has(entry.date)) dayEntriesMap.set(entry.date, []);
+      dayEntriesMap.get(entry.date).push(entry);
+
+      if (isCountableExpense(entry)) {
+        daySpendMap.set(entry.date, (daySpendMap.get(entry.date) || 0) + entry.amount);
+      }
+    });
+
+    (month.arrangements || []).forEach((arr) => {
+      if (!dayArrangementsMap.has(arr.date)) dayArrangementsMap.set(arr.date, []);
+      dayArrangementsMap.get(arr.date).push(arr);
+    });
+
+    const cells = [];
+    for (let i = 0; i < firstWeekday; i++) {
+      cells.push('<div class="cal-cell is-empty" aria-hidden="true"></div>');
+    }
+
+    for (let d = 1; d <= daysInMonth; d++) {
+      const dateStr = `${yearStr}-${monthStr}-${String(d).padStart(2, '0')}`;
+      const spend = daySpendMap.get(dateStr) || 0;
+      const hasSpend = spend > 0;
+      const hasArr = dayArrangementsMap.has(dateStr);
+      const isSelected = state.selectedDay === dateStr;
+      const classes = ['cal-cell'];
+      if (hasSpend) classes.push('has-spend');
+      if (isSelected) classes.push('is-selected');
+
+      cells.push(`
+        <button type="button" class="${classes.join(' ')}" data-day="${escapeHtml(dateStr)}" aria-pressed="${isSelected}">
+          <span class="cal-day-num num">${d}</span>
+          <span class="cal-day-amt num">${hasSpend ? escapeHtml(formatCompactHKD(spend)) : ''}</span>
+          <span class="cal-dots" aria-hidden="true">
+            ${hasSpend ? '<span class="cal-dot cal-dot-spend"></span>' : ''}
+            ${hasArr ? '<span class="cal-dot cal-dot-arr"></span>' : ''}
+          </span>
+        </button>
+      `);
+    }
+
+    const activeDay = state.selectedDay || month.defaultDay || `${yearStr}-${monthStr}-01`;
+    const activeSpend = daySpendMap.get(activeDay) || 0;
+    const activeEntries = dayEntriesMap.get(activeDay) || [];
+    const activeArrangements = dayArrangementsMap.get(activeDay) || [];
+
+    return `
+      <section class="card">
+        <div class="card-header">
+          <h2 class="card-title">${escapeHtml(month.label)} 日曆</h2>
+          <span class="card-meta">點選日子睇明細</span>
+        </div>
+        <div class="cal-weekdays" aria-hidden="true">
+          <span>日</span><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span>
+        </div>
+        <div class="cal-grid">
+          ${cells.join('')}
+        </div>
+        <div class="cal-legend">
+          <span class="legend-item"><span class="cal-dot cal-dot-spend"></span>有計入消費</span>
+          <span class="legend-item"><span class="cal-dot cal-dot-arr"></span>安排／到期提示</span>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-header">
+          <h2 class="card-title">${escapeHtml(formatDateZh(activeDay))}</h2>
+          <span class="item-amount num">日消費 ${escapeHtml(formatHKD(activeSpend))}</span>
+        </div>
+
+        ${
+          activeArrangements.length
+            ? `
+          <div class="list-stack" style="margin-bottom: 10px;">
+            ${activeArrangements
+              .map(
+                (arr) => `
+              <div class="item-row" style="border-color: var(--urgent-border); background: var(--urgent-bg);">
+                <div class="item-top">
+                  <div class="item-main">
+                    <p class="item-title">${escapeHtml(arr.title)}</p>
+                    ${arr.detail ? `<p class="item-sub">${escapeHtml(arr.detail)}</p>` : ''}
+                  </div>
+                  <span class="badge badge-pending">安排</span>
+                </div>
+              </div>
+            `
+              )
+              .join('')}
+          </div>
+        `
+            : ''
+        }
+
+        <div class="list-stack">
+          ${
+            activeEntries.length
+              ? activeEntries
+                  .map((entry) => {
+                    const countable = isCountableExpense(entry);
+                    const amountText = countable
+                      ? formatHKD(entry.amount)
+                      : entry.amountDisplay || '未計入';
+
+                    return `
+                      <div class="item-row">
+                        <div class="item-top">
+                          <div class="item-main">
+                            <p class="item-title">${escapeHtml(entry.item)}</p>
+                            <p class="item-sub">${escapeHtml(entry.category || '')}${entry.method ? ` · ${escapeHtml(entry.method)}` : ''}</p>
+                            ${entry.note ? `<p class="item-sub">${escapeHtml(entry.note)}</p>` : ''}
+                          </div>
+                          <div class="item-right">
+                            <span class="item-amount num">${escapeHtml(amountText)}</span>
+                            ${!countable ? '<span class="badge badge-neutral">唔計入日消費</span>' : ''}
+                          </div>
+                        </div>
+                      </div>
+                    `;
+                  })
+                  .join('')
+              : activeArrangements.length
+                ? ''
+                : '<p class="empty-state">當日未有已記錄消費或安排</p>'
+          }
+        </div>
+      </section>
+
+      ${
+        month.calendarNote
+          ? `
+        <section class="card">
+          <p class="footnote">${escapeHtml(month.calendarNote)}</p>
+        </section>
+      `
+          : ''
+      }
+    `;
+  }
+
+  function renderBills() {
+    const bills = Array.isArray(state.data.bills) ? state.data.bills : [];
+    const sorted = sortBillsPendingFirst(bills);
+    const pendingBills = sorted.filter((b) => b.status === '待交');
+    const paidBills = sorted.filter((b) => b.status === '已交');
+    const pendingTotal = pendingBills.reduce(
+      (sum, b) => sum + (typeof b.amount === 'number' ? b.amount : 0),
+      0
+    );
+
+    const filtered =
+      state.billFilter === 'all' ? sorted : sorted.filter((b) => b.status === state.billFilter);
+
+    const profile = state.data.profile || {};
+    const rules = state.data.rules || {};
+
+    return `
+      <section class="card">
+        <div class="card-header">
+          <h2 class="card-title">帳單及還款總覽</h2>
+          <span class="badge badge-pending">待交 ${pendingBills.length} 筆</span>
+        </div>
+        <div class="after-loan-row">
+          <span class="card-meta">待交總額（唔計入日消費）</span>
+          <span class="after-loan-amount num">${escapeHtml(formatHKD(pendingTotal))}</span>
+        </div>
+        <p class="after-loan-calc">已交 ${paidBills.length} 筆 · 點選任何帳單可展開詳細備註</p>
+      </section>
+
+      <section class="card">
+        <div class="filter-row" role="group" aria-label="帳單篩選">
+          <button type="button" class="filter-chip ${state.billFilter === 'all' ? 'is-active' : ''}" data-bill-filter="all">全部 (${sorted.length})</button>
+          <button type="button" class="filter-chip ${state.billFilter === '待交' ? 'is-active' : ''}" data-bill-filter="待交">待交 (${pendingBills.length})</button>
+          <button type="button" class="filter-chip ${state.billFilter === '已交' ? 'is-active' : ''}" data-bill-filter="已交">已交 (${paidBills.length})</button>
+        </div>
+        <div class="list-stack">
+          ${filtered.map((bill) => renderBillRow(bill, 'bills')).join('')}
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-header">
+          <h2 class="card-title">貸款資料與記帳規則</h2>
+        </div>
+        <div class="list-stack">
+          ${
+            typeof profile.loanPrincipalRemaining === 'number'
+              ? `
+            <div class="item-row">
+              <div class="item-top">
+                <div class="item-main">
+                  <p class="item-title">貸款餘下本金</p>
+                  <p class="item-sub">每月還款 ${escapeHtml(formatHKD(profile.loanMonthlyPayment))}（每月${escapeHtml(profile.loanDueDay)}日）· 預計清還 ${escapeHtml(formatDateZh(profile.loanPayoffDate))}</p>
+                </div>
+                <span class="item-amount num">${escapeHtml(formatHKD(profile.loanPrincipalRemaining))}</span>
+              </div>
+            </div>
+          `
+              : ''
+          }
+          ${
+            Array.isArray(rules.notExpense) && rules.notExpense.length
+              ? `
+            <div class="item-row">
+              <p class="item-title">唔當消費項目</p>
+              <p class="item-sub">${escapeHtml(rules.notExpense.join('、'))}</p>
+            </div>
+          `
+              : ''
+          }
+        </div>
+      </section>
+    `;
+  }
+
+  function render() {
+    if (!state.unlocked || !state.data) {
+      renderUnlockScreen();
+      return;
+    }
+    if (!state.data) return;
+    renderHeader();
+    renderTabs();
+
+    let html = '';
+    if (state.activeTab === 'overview') html = renderOverview();
+    else if (state.activeTab === 'categories') html = renderCategories();
+    else if (state.activeTab === 'calendar') html = renderCalendar();
+    else if (state.activeTab === 'bills') html = renderBills();
+
+    els.main.innerHTML = html;
+  }
+
+  function handleMainClick(event) {
+    const goTabBtn = event.target.closest('[data-go-tab]');
+    if (goTabBtn) {
+      state.activeTab = goTabBtn.dataset.goTab;
+      render();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+
+    const catEl = event.target.closest('[data-cat-toggle]');
+    if (catEl) {
+      const key = catEl.dataset.catToggle;
+      if (state.expandedCategories.has(key)) state.expandedCategories.delete(key);
+      else state.expandedCategories.add(key);
+      render();
+      return;
+    }
+
+    const billEl = event.target.closest('[data-bill-toggle]');
+    if (billEl) {
+      const id = billEl.dataset.billToggle;
+      if (state.expandedBills.has(id)) state.expandedBills.delete(id);
+      else state.expandedBills.add(id);
+      render();
+      return;
+    }
+
+    const dayBtn = event.target.closest('[data-day]');
+    if (dayBtn) {
+      state.selectedDay = dayBtn.dataset.day;
+      render();
+      return;
+    }
+
+    const filterBtn = event.target.closest('[data-bill-filter]');
+    if (filterBtn) {
+      state.billFilter = filterBtn.dataset.billFilter;
+      render();
+    }
+  }
+
+  function updateNetworkStatus() {
+    const online = navigator.onLine;
+    els.networkBadge.textContent = online ? '已連線（可離線）' : '離線模式';
+    els.networkBadge.classList.toggle('is-offline', !online);
+  }
+
+  async function registerServiceWorker() {
+    if (!('serviceWorker' in navigator)) return;
+    try {
+      await navigator.serviceWorker.register('./sw.js', { scope: './' });
+    } catch (err) {
+      // Service worker registration failed silently; app still works online
+    }
+  }
+
+  async function init() {
+    updateNetworkStatus();
+    window.addEventListener('online', updateNetworkStatus);
+    window.addEventListener('offline', updateNetworkStatus);
+
+    els.monthSwitcher.addEventListener('click', (event) => {
+      const btn = event.target.closest('[data-month]');
+      if (btn) selectMonth(btn.dataset.month);
+    });
+
+    els.tabButtons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (!state.unlocked) return;
+        state.activeTab = btn.dataset.tab;
+        render();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      });
+    });
+
+    els.main.addEventListener('click', handleMainClick);
+    els.main.addEventListener('submit', (event) => {
+      if (event.target && event.target.id === 'unlock-form') {
+        handleUnlockSubmit(event);
+      }
+    });
+
+    registerServiceWorker();
+    document.body.classList.add('is-locked');
+
+    try {
+      const response = await fetch(ENC_DATA_URL, { cache: 'no-cache' });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      state.encPackage = await response.json();
+      renderUnlockScreen();
+    } catch (err) {
+      els.subtitle.textContent = '未能讀取加密資料';
+      els.main.innerHTML = `
+        <section class="card urgent-card">
+          <h2 class="urgent-title">讀取失敗</h2>
+          <p class="urgent-text">未能讀取 finance-data.enc.json。請確認已部署加密資料檔。</p>
+        </section>
+      `;
+    }
+  }
+
+  document.addEventListener('DOMContentLoaded', init);
+})();
