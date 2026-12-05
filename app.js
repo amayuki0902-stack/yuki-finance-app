@@ -228,7 +228,7 @@
     const meta = state.data.meta || {};
     const month = getCurrentMonth();
 
-    els.title.textContent = 'Yuki 理財';
+    els.title.textContent = '毎日頑張るゆき♡';
     els.subtitle.textContent = month
       ? `${month.label} · 港元 (${meta.currency || 'HKD'})`
       : meta.title || '個人記帳';
