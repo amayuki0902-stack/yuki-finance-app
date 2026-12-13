@@ -718,3 +718,109 @@ body.is-locked .app-main {
   color: var(--danger-text);
   font-size: 0.92rem;
 }
+
+/* —— 緊湊版面（2026-12-13）：整體收細，一屏睇多啲 —— */
+:root {
+  --radius-lg: 18px;
+  --radius-md: 13px;
+  --radius-sm: 10px;
+  --tab-height: 52px;
+}
+
+html,
+body {
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.app-shell {
+  padding-bottom: calc(var(--tab-height) + env(safe-area-inset-bottom) + 28px);
+}
+
+.app-header {
+  padding: calc(7px + env(safe-area-inset-top)) 12px 6px;
+}
+
+.header-top { gap: 8px; }
+.brand { gap: 8px; }
+.brand-icon { width: 24px; height: 24px; }
+.brand-title { font-size: 16px; }
+.brand-subtitle { font-size: 11px; margin-top: 1px; }
+.status-pill { font-size: 10px; padding: 3px 8px; }
+
+.month-switcher { gap: 6px; margin-top: 6px; }
+
+.month-pill {
+  font-size: 13px;
+  padding: 5px 6px;
+  border-radius: 10px;
+  white-space: nowrap;
+  line-height: 1.3;
+}
+
+.app-main {
+  padding: 9px 12px 0;
+  gap: 9px;
+}
+
+.card { padding: 11px 12px; }
+.card-header { margin-bottom: 8px; }
+.card-title { font-size: 15px; }
+.card-meta { font-size: 11px; }
+
+.hero-label { font-size: 12px; }
+.hero-net { margin: 3px 0 2px; font-size: 30px; }
+.hero-sub { font-size: 11px; }
+.hero-grid { gap: 8px; margin-top: 9px; }
+.hero-stat { padding: 7px 10px; }
+.hero-stat-label { font-size: 11px; }
+.hero-stat-value { font-size: 16px; }
+.hero-stat-note { font-size: 10px; }
+
+.after-loan-amount { font-size: 21px; }
+.after-loan-calc { margin-top: 4px; font-size: 11px; }
+
+.urgent-title { font-size: 13px; margin-bottom: 4px; }
+.urgent-text { font-size: 12px; line-height: 1.45; }
+
+.badge { font-size: 11px; padding: 2px 8px; }
+
+.list-stack { gap: 7px; }
+.item-row { padding: 8px 10px; }
+.item-top { gap: 8px; }
+.item-title { font-size: 14px; }
+.item-sub { font-size: 11px; margin-top: 1px; }
+.item-right { gap: 3px; }
+.item-amount { font-size: 15px; }
+.note-box { margin-top: 7px; padding-top: 7px; font-size: 12px; line-height: 1.45; }
+
+.cat-row { padding: 8px 10px; }
+.cat-name, .cat-values { font-size: 13px; }
+.cat-pct { font-size: 11px; }
+.bar-track { margin-top: 5px; height: 6px; }
+
+.cal-weekdays { gap: 3px; margin-bottom: 4px; font-size: 11px; }
+.cal-grid { gap: 3px; }
+.cal-cell {
+  min-height: 40px;
+  border-radius: 9px;
+  padding: 3px 2px;
+}
+.cal-day-num { font-size: 12px; }
+.cal-day-amt { font-size: 9.5px; }
+.cal-dots { height: 4px; }
+.cal-dot { width: 4px; height: 4px; }
+.cal-legend { gap: 10px; margin-top: 6px; font-size: 11px; }
+
+.filter-row { gap: 6px; margin-bottom: 8px; }
+.filter-chip { font-size: 12px; padding: 4px 10px; }
+.footnote { font-size: 11px; line-height: 1.45; }
+.empty-state { padding: 10px 0 2px; font-size: 12px; }
+
+.tab-bar {
+  padding: 4px 8px calc(4px + env(safe-area-inset-bottom));
+}
+.tab-btn { gap: 2px; font-size: 10px; border-radius: 10px; }
+.tab-btn svg { width: 19px; height: 19px; }
+
+.unlock-card { margin-top: 8px; }

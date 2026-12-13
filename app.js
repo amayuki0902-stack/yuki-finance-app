@@ -361,7 +361,7 @@
         const m = state.data.months[key];
         const shortLabel = `${Number(key.split('-')[1])}月`;
         const activeClass = key === state.selectedMonthKey ? 'is-active' : '';
-        return `<button type="button" class="month-pill ${activeClass}" data-month="${escapeHtml(key)}" role="tab" aria-selected="${key === state.selectedMonthKey}">${escapeHtml(shortLabel)}（${escapeHtml(m.label)}）</button>`;
+        return `<button type="button" class="month-pill ${activeClass}" data-month="${escapeHtml(key)}" role="tab" aria-selected="${key === state.selectedMonthKey}">${escapeHtml(shortLabel)}</button>`;
       })
       .join('');
   }
