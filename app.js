@@ -209,9 +209,9 @@
       state.data = data;
       const monthKeys = getMonthKeys();
       if (!monthKeys.includes(state.selectedMonthKey)) {
-        const latestKey = monthKeys[monthKeys.length - 1];
-        state.selectedMonthKey = latestKey;
-        state.selectedDay = state.data.months[latestKey]?.defaultDay || `${latestKey}-01`;
+        const openingKey = pickOpeningMonthKey(monthKeys);
+        state.selectedMonthKey = openingKey;
+        state.selectedDay = state.data.months[openingKey]?.defaultDay || `${openingKey}-01`;
       } else if (state.selectedMonthKey) {
         const month = state.data.months[state.selectedMonthKey];
         if (month && state.selectedDay && !String(state.selectedDay).startsWith(state.selectedMonthKey)) {
@@ -278,9 +278,10 @@
       document.body.classList.remove('is-locked');
       document.body.classList.add('is-unlocked');
       const monthKeys = getMonthKeys();
-      const latestKey = monthKeys[monthKeys.length - 1];
-      state.selectedMonthKey = latestKey;
-      state.selectedDay = state.data.months[latestKey]?.defaultDay || `${latestKey}-01`;
+      const openingKey = pickOpeningMonthKey(monthKeys);
+      state.selectedMonthKey = openingKey;
+      state.selectedDay = state.data.months[openingKey]?.defaultDay || `${openingKey}-01`;
+      state.activeTab = 'overview';
       render();
       // Pick up any newer enc file without asking for the password again
       refreshEncryptedData({ quiet: true });
@@ -322,6 +323,27 @@
     if (status === '已交') return 'badge-paid';
     if (status === '待交') return 'badge-pending';
     return 'badge-neutral';
+  }
+
+
+  function hongKongMonthKey(date = new Date()) {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Hong_Kong',
+      year: 'numeric',
+      month: '2-digit'
+    }).formatToParts(date);
+    const year = parts.find((part) => part.type === 'year')?.value;
+    const month = parts.find((part) => part.type === 'month')?.value;
+    return `${year}-${month}`;
+  }
+
+  function pickOpeningMonthKey(monthKeys) {
+    if (!monthKeys.length) return null;
+    const current = hongKongMonthKey();
+    if (monthKeys.includes(current)) return current;
+    const pastOrCurrent = monthKeys.filter((key) => key <= current);
+    if (pastOrCurrent.length) return pastOrCurrent[pastOrCurrent.length - 1];
+    return monthKeys[0];
   }
 
   function getMonthKeys() {

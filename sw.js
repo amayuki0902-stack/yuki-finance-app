@@ -1,4 +1,4 @@
-const CACHE = 'yuki-finance-v9-hide-paid';
+const CACHE = 'yuki-finance-v10-current-month';
 const ASSETS = [
   './',
   './index.html',
