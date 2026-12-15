@@ -406,7 +406,7 @@
     const month = getCurrentMonth();
     const overviewNote = state.data.overviewNote || {};
     const bills = Array.isArray(state.data.bills) ? state.data.bills : [];
-    const sortedBills = sortBillsPendingFirst(bills);
+    const upcomingBills = sortBillsPendingFirst(bills.filter((b) => b.status !== '已交'));
     const metrics = month.metrics || {};
     const details = metrics.details || {};
     const netClass = metrics.net < 0 ? 'is-negative' : '';
@@ -466,11 +466,15 @@
 
       <section class="card">
         <div class="card-header">
-          <h2 class="card-title">下期要交（待交優先）</h2>
+          <h2 class="card-title">下期要交</h2>
           <button type="button" class="link-btn" data-go-tab="bills">全部帳單 →</button>
         </div>
         <div class="list-stack">
-          ${sortedBills.map((bill) => renderBillRow(bill, 'overview')).join('')}
+          ${
+            upcomingBills.length
+              ? upcomingBills.map((bill) => renderBillRow(bill, 'overview')).join('')
+              : '<p class="empty-state">暫時未有待交帳單</p>'
+          }
         </div>
       </section>
 
