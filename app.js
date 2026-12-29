@@ -319,6 +319,56 @@
     });
   }
 
+  function getBillMonthKey(bill) {
+    const raw = String(bill?.due || '').trim();
+    const match = raw.match(/^(\d{4})-(0[1-9]|1[0-2])(?:-(\d{2}))?$/);
+    if (!match) return null;
+    if (match[3]) {
+      const year = Number(match[1]);
+      const month = Number(match[2]);
+      const day = Number(match[3]);
+      const check = new Date(Date.UTC(year, month - 1, day));
+      if (
+        check.getUTCFullYear() !== year ||
+        check.getUTCMonth() !== month - 1 ||
+        check.getUTCDate() !== day
+      ) {
+        return null;
+      }
+    }
+    return `${match[1]}-${match[2]}`;
+  }
+
+  function formatMonthKeyZh(monthKey) {
+    if (!monthKey) return '未有日期';
+    const [year, month] = monthKey.split('-');
+    return `${Number(year)}年${Number(month)}月`;
+  }
+
+  function groupBillsByMonth(bills) {
+    const groupsMap = new Map();
+    bills.forEach((bill) => {
+      const key = getBillMonthKey(bill);
+      const mapKey = key || '__undated__';
+      if (!groupsMap.has(mapKey)) {
+        groupsMap.set(mapKey, { key, label: formatMonthKeyZh(key), bills: [] });
+      }
+      groupsMap.get(mapKey).bills.push(bill);
+    });
+
+    return Array.from(groupsMap.values())
+      .sort((a, b) => {
+        if (!a.key && !b.key) return 0;
+        if (!a.key) return 1;
+        if (!b.key) return -1;
+        return a.key.localeCompare(b.key);
+      })
+      .map((group) => ({
+        ...group,
+        bills: sortBillsPendingFirst(group.bills)
+      }));
+  }
+
   function getStatusBadgeClass(status) {
     if (status === '已交') return 'badge-paid';
     if (status === '待交') return 'badge-pending';
@@ -762,6 +812,7 @@
 
     const filtered =
       state.billFilter === 'all' ? sorted : sorted.filter((b) => b.status === state.billFilter);
+    const groupedBills = groupBillsByMonth(filtered);
 
     const profile = state.data.profile || {};
     const rules = state.data.rules || {};
@@ -785,9 +836,37 @@
           <button type="button" class="filter-chip ${state.billFilter === '待交' ? 'is-active' : ''}" data-bill-filter="待交">待交 (${pendingBills.length})</button>
           <button type="button" class="filter-chip ${state.billFilter === '已交' ? 'is-active' : ''}" data-bill-filter="已交">已交 (${paidBills.length})</button>
         </div>
-        <div class="list-stack">
-          ${filtered.map((bill) => renderBillRow(bill, 'bills')).join('')}
-        </div>
+        ${
+          groupedBills.length
+            ? `
+          <div class="bill-month-groups">
+            ${groupedBills
+              .map((group) => {
+                const groupPendingCount = group.bills.filter((b) => b.status === '待交').length;
+                return `
+                  <section class="bill-month-group">
+                    <div class="bill-month-header">
+                      <h3 class="bill-month-title">${escapeHtml(group.label)}</h3>
+                      <div class="bill-month-meta">
+                        <span class="bill-month-count num">${group.bills.length} 筆</span>
+                        ${
+                          groupPendingCount > 0
+                            ? `<span class="badge badge-pending num">待交 ${groupPendingCount} 筆</span>`
+                            : ''
+                        }
+                      </div>
+                    </div>
+                    <div class="list-stack">
+                      ${group.bills.map((bill) => renderBillRow(bill, 'bills')).join('')}
+                    </div>
+                  </section>
+                `;
+              })
+              .join('')}
+          </div>
+        `
+            : '<p class="empty-state">暫時未有帳單</p>'
+        }
       </section>
 
       <section class="card">

@@ -1,4 +1,4 @@
-const CACHE = 'yuki-finance-v10-current-month';
+const CACHE = 'yuki-finance-v11-bills-by-month';
 const ASSETS = [
   './',
   './index.html',
