@@ -583,6 +583,104 @@
     `;
   }
 
+  const TRAVEL_CATEGORY_LABEL = '旅行';
+  const TRAVEL_SUBCATEGORY_ORDER = ['機票', '車費', '購物', '食費', '飲品'];
+  const TRAVEL_OTHER_SUBCATEGORY = '其他／未分類';
+  const TRAVEL_SUBCATEGORY_SET = new Set(TRAVEL_SUBCATEGORY_ORDER);
+  const TRAVEL_ALL_SUBCATEGORIES = [...TRAVEL_SUBCATEGORY_ORDER, TRAVEL_OTHER_SUBCATEGORY];
+
+  function normalizeTravelSubcategory(value) {
+    if (typeof value !== 'string') return '';
+    return value.trim();
+  }
+
+  function bucketTravelSubcategory(value) {
+    const label = normalizeTravelSubcategory(value);
+    return TRAVEL_SUBCATEGORY_SET.has(label) ? label : TRAVEL_OTHER_SUBCATEGORY;
+  }
+
+  function computeTravelSubcategories(month, cat) {
+    if (!cat || cat.label !== TRAVEL_CATEGORY_LABEL) return [];
+
+    const catAmount = typeof cat.amount === 'number' && Number.isFinite(cat.amount) ? cat.amount : 0;
+    const days = Array.isArray(month?.days) ? month.days : [];
+    const countableTravelDays = days.filter(
+      (entry) => entry && entry.category === TRAVEL_CATEGORY_LABEL && isCountableExpense(entry)
+    );
+    const hasDaySubcategory = countableTravelDays.some(
+      (entry) => normalizeTravelSubcategory(entry.subcategory) !== ''
+    );
+
+    const totals = new Map();
+    if (hasDaySubcategory) {
+      let daySum = 0;
+      countableTravelDays.forEach((entry) => {
+        const key = bucketTravelSubcategory(entry.subcategory);
+        totals.set(key, (totals.get(key) || 0) + entry.amount);
+        daySum += entry.amount;
+      });
+      const diff = Math.round((catAmount - daySum) * 1e6) / 1e6;
+      if (diff > 0.004) {
+        totals.set(TRAVEL_OTHER_SUBCATEGORY, (totals.get(TRAVEL_OTHER_SUBCATEGORY) || 0) + diff);
+      }
+    } else if (Array.isArray(cat.subcategories) && cat.subcategories.length > 0) {
+      let subSum = 0;
+      cat.subcategories.forEach((sub) => {
+        const amt = typeof sub?.amount === 'number' && Number.isFinite(sub.amount) ? sub.amount : 0;
+        const key = bucketTravelSubcategory(sub?.label);
+        totals.set(key, (totals.get(key) || 0) + amt);
+        subSum += amt;
+      });
+      const diff = Math.round((catAmount - subSum) * 1e6) / 1e6;
+      if (diff > 0.004) {
+        totals.set(TRAVEL_OTHER_SUBCATEGORY, (totals.get(TRAVEL_OTHER_SUBCATEGORY) || 0) + diff);
+      }
+    } else {
+      return [];
+    }
+
+    return TRAVEL_ALL_SUBCATEGORIES.map((label) => ({
+      label,
+      amount: totals.get(label) || 0
+    })).filter((item) => Math.abs(item.amount) > 0.004);
+  }
+
+  function renderTravelSubcategories(month, cat) {
+    const items = computeTravelSubcategories(month, cat);
+    if (!items.length) return '';
+
+    const catAmount = typeof cat.amount === 'number' && Number.isFinite(cat.amount) ? cat.amount : 0;
+    const subSum = items.reduce((sum, item) => sum + (item.amount > 0 ? item.amount : 0), 0);
+    const barBase = catAmount > 0 ? catAmount : subSum;
+
+    return `
+      <div class="cat-sub-panel">
+        <p class="cat-sub-title">旅行子分類</p>
+        <div class="cat-sub-list">
+          ${items
+            .map((item) => {
+              const barPct =
+                barBase > 0 && item.amount > 0
+                  ? Math.min(100, Math.max(3, Math.round((item.amount / barBase) * 100)))
+                  : 0;
+              return `
+                <div class="cat-sub-row">
+                  <div class="cat-sub-top">
+                    <span class="cat-sub-label">${escapeHtml(item.label)}</span>
+                    <span class="cat-sub-amount num">${escapeHtml(formatHKD(item.amount))}</span>
+                  </div>
+                  <div class="cat-sub-track" aria-hidden="true">
+                    <div class="cat-sub-fill" style="width: ${barPct}%"></div>
+                  </div>
+                </div>
+              `;
+            })
+            .join('')}
+        </div>
+      </div>
+    `;
+  }
+
   function renderCategories() {
     const month = getCurrentMonth();
     const categories = Array.isArray(month.categories) ? [...month.categories] : [];
@@ -609,6 +707,9 @@
                     const isExpanded = state.expandedCategories.has(catKey);
                     const hasNote = Boolean(cat.note);
 
+                    const travelSubHtml =
+                      cat.label === TRAVEL_CATEGORY_LABEL ? renderTravelSubcategories(month, cat) : '';
+
                     return `
                       <div class="cat-row" data-cat-toggle="${escapeHtml(catKey)}">
                         <div class="cat-header">
@@ -621,6 +722,7 @@
                         <div class="bar-track" aria-hidden="true">
                           <div class="bar-fill" style="width: ${barPct}%"></div>
                         </div>
+                        ${travelSubHtml}
                         ${
                           hasNote
                             ? `<p class="note-toggle-hint">${isExpanded ? '收起明細 ▲' : '點開睇備註 ▼'}</p>`
@@ -764,12 +866,20 @@
                       ? formatHKD(entry.amount)
                       : entry.amountDisplay || '未計入';
 
+                    const travelSub =
+                      entry.category === TRAVEL_CATEGORY_LABEL
+                        ? normalizeTravelSubcategory(entry.subcategory)
+                        : '';
+                    const categoryHtml = travelSub
+                      ? `<span class="travel-sub-chip">${escapeHtml(`${TRAVEL_CATEGORY_LABEL}・${travelSub}`)}</span>`
+                      : escapeHtml(entry.category || '');
+
                     return `
                       <div class="item-row">
                         <div class="item-top">
                           <div class="item-main">
                             <p class="item-title">${escapeHtml(entry.item)}</p>
-                            <p class="item-sub">${escapeHtml(entry.category || '')}${entry.method ? ` · ${escapeHtml(entry.method)}` : ''}</p>
+                            <p class="item-sub">${categoryHtml}${entry.method ? ` · ${escapeHtml(entry.method)}` : ''}</p>
                             ${entry.note ? `<p class="item-sub">${escapeHtml(entry.note)}</p>` : ''}
                           </div>
                           <div class="item-right">

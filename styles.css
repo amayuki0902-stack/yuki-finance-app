@@ -799,6 +799,101 @@ body {
 .cat-pct { font-size: 11px; }
 .bar-track { margin-top: 5px; height: 6px; }
 
+/* 旅行子分類 */
+.cat-sub-panel {
+  margin-top: 8px;
+  padding: 7px 9px;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  border: 1px solid rgba(126, 189, 212, 0.28);
+  min-width: 0;
+}
+
+.cat-sub-title {
+  margin: 0 0 6px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--theme-dark);
+  letter-spacing: 0.02em;
+}
+
+.cat-sub-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cat-sub-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.cat-sub-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.cat-sub-label {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  min-width: 0;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--theme-soft);
+  border: 1px solid rgba(126, 189, 212, 0.28);
+  color: var(--theme-dark);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cat-sub-amount {
+  flex-shrink: 0;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.cat-sub-track {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--theme-soft);
+  overflow: hidden;
+}
+
+.cat-sub-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--theme) 0%, var(--theme-dark) 100%);
+  transition: width 0.25s ease;
+}
+
+/* 每日明細：旅行子分類小標籤 */
+.travel-sub-chip {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--theme-soft);
+  border: 1px solid rgba(126, 189, 212, 0.35);
+  color: var(--theme-dark);
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1.35;
+  vertical-align: middle;
+  overflow-wrap: anywhere;
+}
+
 .cal-weekdays { gap: 3px; margin-bottom: 4px; font-size: 11px; }
 .cal-grid { gap: 3px; }
 .cal-cell {
